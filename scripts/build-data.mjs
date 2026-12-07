@@ -43,6 +43,10 @@ const ZOHO_FIELDS = [
   // charts in aggregate. No name, email, phone, DOB, Aadhaar, PAN, address or
   // parent contact is requested.
   'leads_gender', 'leads_profession', 'leads_city',
+  // Which intake a student belongs to. Sparsely filled today, but it is the
+  // Academy's own marker, so the Feb-27 view follows it rather than guessing
+  // from conversion dates.
+  'leads_course_year', 'leads_course_start_month',
 ];
 const ZOHO_ALLOW = new Set(ZOHO_FIELDS);
 
@@ -172,6 +176,8 @@ for (const r of [...zoho].sort((a, b) => String(a.date).localeCompare(String(b.d
       // real conversion date; when the two were the same it would have
       // reported a cycle of zero days for everyone.
       cr: date,
+      cy: String(r.leads_course_year || '').trim(),
+      cm: String(r.leads_course_start_month || '').trim(),
       g: (r.leads_gender || '').trim(),
       pr: titleCase(r.leads_profession),
       ci: titleCase(r.leads_city),

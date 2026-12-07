@@ -1824,6 +1824,74 @@ let SEATS_VIEW='fill', SCHED_YEAR=new Date().getFullYear(), SCHED_ZOOM=1;   // S
 function setSeatsView(v){ if(v===SEATS_VIEW) return; SEATS_VIEW=v; applyAndRender(); }
 function setSchedYear(y){ SCHED_YEAR=y; SCHED_ZOOM=1; applyAndRender(); }
 function schedZoom(dir){ SCHED_ZOOM=Math.max(1, Math.min(5, Math.round((SCHED_ZOOM+dir*0.5)*10)/10)); applyAndRender(); }
+// ---- Feb 2027 intake -------------------------------------------------
+// The Academy is taking three courses to market for the February 2027 start.
+// Capacity and fees come from the AY2027 course sheet; a student counts when
+// the CRM marks their course year 2027, which is the Academy's own intake
+// marker. Reps type course names inconsistently, so each target course matches
+// a family of spellings rather than one exact string.
+const FEB27 = [
+  { name:'Certificate Course in Game Design & Development', seats:20, fee:129800,
+    duration:'1 Year', time:'10 AM to 1 PM', re:/game\s*des/i },
+  { name:'Foundation in Unreal Engine', seats:20, fee:97350,
+    duration:'6 Months', time:'6 PM to 9 PM', re:/unreal/i },
+  { name:'AI Powered Immersive Technology in AR, VR & MR', seats:20, fee:125080,
+    duration:'9 Months', time:'6 PM to 9 PM', re:/ar\s*,?\s*\/?\s*vr|immersive|\bmr\b/i },
+];
+const feb27Match = c => FEB27.find(t => t.re.test(String(c||''))) || null;
+const isFeb27 = r => String(r && r.cy||'').trim() === '2027';
+// Leads still in play: anything not converted and not explicitly dead.
+const FEB27_DEAD = /not interested|junk|wrong number|out of service|switch off|drop|discontinued|not qualified/i;
+
+function feb27InnerHTML(){
+  if(!ENROLL || !Array.isArray(ENROLL.records))
+    return `<div class="loading" style="padding:22px 0">Loading enrolment from Zoho…</div>`;
+
+  const tagged = ENROLL.records.filter(isFeb27);
+  const leads = (WIN_LIGHT && WIN_LIGHT.leads) || [];
+  const rows = FEB27.map(t => {
+    const recs = tagged.filter(r => t.re.test(r.c||''));
+    const open = leads.filter(l => t.re.test(l.course||'') && !/converted/i.test(l.status||'') && !FEB27_DEAD.test(l.status||''));
+    return { ...t, filled:recs.length, revenue:recs.reduce((s,r)=>s+(r.f||0),0),
+             target:t.seats*t.fee, open:open.length };
+  });
+  const seats = rows.reduce((s,r)=>s+r.seats,0), filled = rows.reduce((s,r)=>s+r.filled,0);
+  const target = rows.reduce((s,r)=>s+r.target,0), booked = rows.reduce((s,r)=>s+r.revenue,0);
+  const openTot = rows.reduce((s,r)=>s+r.open,0);
+  const pct = seats ? filled/seats*100 : 0;
+  const stat=(v,k)=>`<div class="cre-stat"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+
+  const body = rows.map(r=>{
+    const p = r.seats ? Math.min(100, r.filled/r.seats*100) : 0;
+    return `<tr>
+      <td><div class="dnm"><div class="t" title="${esc(r.name)}">${esc(midTrunc(r.name,42))}</div>
+        <div style="font-size:10.5px;color:#9a9a93">${esc(r.duration)} · ${esc(r.time)} · ${inr(r.fee)}</div></div></td>
+      <td class="r"><b>${r.filled}</b> <span style="color:#b8b4ab">of ${r.seats}</span></td>
+      <td class="r">${r.open.toLocaleString()}</td>
+      <td class="r"><div class="cspend"><div class="cbar"><i style="width:${p}%;background:var(--good)"></i></div>${inr(r.revenue)} <span style="color:#b8b4ab">/ ${inr(r.target)}</span></div></td>
+    </tr>`;
+  }).join('');
+
+  return `<div class="seats-hero">
+      <div class="num">${filled} <small>of ${seats} seats · Feb 2027 intake</small></div>
+      <span class="pill">${pct.toFixed(0)}% of target</span>
+      <span class="pct">${inr(booked)} booked of ${inr(target)} · ${openTot.toLocaleString()} open leads across the three subjects</span>
+    </div>
+    <div class="seats-bar-big"><i style="width:${Math.min(100,pct)}%"></i></div>
+    <div class="cre-stats s3" style="grid-template-columns:repeat(4,1fr);margin:14px 0">
+      ${stat(filled+' / '+seats, 'Seats taken')}
+      ${stat(inr(booked), 'Revenue booked')}
+      ${stat(inr(target-booked), 'Still to sell')}
+      ${stat(openTot.toLocaleString(), 'Open leads')}
+    </div>
+    <table class="bd"><thead><tr><th>Course</th><th class="r">Enrolled</th><th class="r">Open leads</th><th class="r">Revenue booked / target</th></tr></thead><tbody>${body}</tbody></table>
+    <div style="font-size:11px;color:#9a9a93;margin-top:10px;line-height:1.5">
+      <b>Enrolled</b> counts students the CRM marks <b>course year 2027</b> (Lead Status = Converted) — the Academy's own intake marker, so it is unaffected by the date filter.
+      <b>${tagged.length}</b> record${tagged.length===1?' carries':'s carry'} that tag so far, so this fills up as admissions tag the Feb batch; until then it will read low.
+      <b>Open leads</b> are everyone still in play for these three subjects across <b>all</b> intakes — they are not year-tagged, so treat them as demand for the subject, not committed Feb-27 pipeline.
+      Capacity (20 a course) and fees come from the <b>AY2027 course sheet</b>, not the live admissions sheet.
+    </div>`;
+}
 function courseGanttHTML(d){
   const now=Date.now(), MS_MO=30.4375*864e5;
   const fmtMonth=ts=>{ const x=new Date(ts); return MON[x.getUTCMonth()+1]+" '"+String(x.getUTCFullYear()).slice(2); };
@@ -2786,8 +2854,9 @@ function render(d, win){
         <button class="${SEATS_VIEW==='fill'?'on':''}" onclick="setSeatsView('fill')">Fill</button>
         <button class="${SEATS_VIEW==='revenue'?'on':''}" onclick="setSeatsView('revenue')">Revenue</button>
         <button class="${SEATS_VIEW==='schedule'?'on':''}" onclick="setSeatsView('schedule')">Schedule</button>
+        <button class="${SEATS_VIEW==='feb27'?'on':''}" onclick="setSeatsView('feb27')" title="February 2027 intake — the three courses being taken to market">Feb 27</button>
       </div></div>
-      ${SEATS_VIEW==='schedule' ? courseGanttHTML(d) : SEATS_VIEW==='revenue' ? enrollmentInnerHTML() : `<div class="seats-bar-big"><i style="width:${Math.min(100,seatsPct)}%"></i></div>
+      ${SEATS_VIEW==='feb27' ? feb27InnerHTML() : SEATS_VIEW==='schedule' ? courseGanttHTML(d) : SEATS_VIEW==='revenue' ? enrollmentInnerHTML() : `<div class="seats-bar-big"><i style="width:${Math.min(100,seatsPct)}%"></i></div>
       ${riskBatches.length?`<div class="risk-note">⚠ <b>${riskBatches.length} upcoming batch${riskBatches.length!==1?'es':''} under-filled</b> — ${riskBatches.slice(0,5).map(r=>`${esc(r.name)} <b>(${r.starts.label}${r.cap?', '+r.filled+'/'+r.cap:', '+r.filled+' seat'+(r.filled!==1?'s':'')})</b>`).join(' · ')}. These start soon with low fill — prioritise a targeted push.</div>`:''}
       ${seatRows.map(r=>{
         const hasCap=r.cap!=null&&r.cap>0;
@@ -2805,7 +2874,7 @@ function render(d, win){
           <div class="seat-frac">${hasCap ? r.filled+'/'+r.cap : r.filled+'<span style="color:#c8c4ba;font-weight:400"> seat'+(r.filled!==1?'s':'')+'</span>'}</div>
         </div>`;
       }).join('')}`}
-      ${SEATS_VIEW==='revenue' ? '' : `<div style="font-size:11px;color:#9a9a93;margin-top:10px;line-height:1.5">${SEATS_VIEW==='schedule'?'Course <b>schedule</b> from the admissions sheet — batch commencement month across each course\'s listed duration (6 Months, 1 Year, …), with that batch\'s <b>seats filled / capacity</b> (from the sheet — <b>per batch</b>, since Zoho tracks enrolments per course, not per batch). Hover a bar to also see the <b>live Zoho course total</b> across all that course\'s batches. Independent of the time filter; shows the full academic calendar.':`Seats filled = <b>enrolled students ${totWord}</b> (Lead Status = Converted) live from the <b>Zoho CRM</b>, per course. ${showDelta?`<b class="seat-add" style="padding:1px 5px">+N</b> = enrolled in <b>${esc(periodLabel())}</b> (so a short window still shows the year's total plus what was just added, and where).`:''} <b>Every class is listed</b> (0 if none yet). Capacity is matched from the admissions sheet; a course with more than one batch in the year can read above a single batch's seats. ⚠ Upcoming under-filled <b>batches</b> are flagged above (per batch, from the sheet).`}</div>`}
+      ${(SEATS_VIEW==='revenue'||SEATS_VIEW==='feb27') ? '' : `<div style="font-size:11px;color:#9a9a93;margin-top:10px;line-height:1.5">${SEATS_VIEW==='schedule'?'Course <b>schedule</b> from the admissions sheet — batch commencement month across each course\'s listed duration (6 Months, 1 Year, …), with that batch\'s <b>seats filled / capacity</b> (from the sheet — <b>per batch</b>, since Zoho tracks enrolments per course, not per batch). Hover a bar to also see the <b>live Zoho course total</b> across all that course\'s batches. Independent of the time filter; shows the full academic calendar.':`Seats filled = <b>enrolled students ${totWord}</b> (Lead Status = Converted) live from the <b>Zoho CRM</b>, per course. ${showDelta?`<b class="seat-add" style="padding:1px 5px">+N</b> = enrolled in <b>${esc(periodLabel())}</b> (so a short window still shows the year's total plus what was just added, and where).`:''} <b>Every class is listed</b> (0 if none yet). Capacity is matched from the admissions sheet; a course with more than one batch in the year can read above a single batch's seats. ⚠ Upcoming under-filled <b>batches</b> are flagged above (per batch, from the sheet).`}</div>`}
     `}</div>
 
     <div class="section-title" id="sec-leads"><span>Leads &amp; conversions · by source</span>${periodPill()}</div>
