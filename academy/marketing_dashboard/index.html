@@ -2733,6 +2733,18 @@ function render(d, win){
     : 'Revenue from leads acquired in this period divided by spend in this period.';
   const periodRoas = (showDelta && d.spend>0 && !cohortYoung) ? (deltaRevMkt/d.spend) : null;   // MARKETING basis
   const periodRoasStr = periodRoas!=null ? periodRoas.toFixed(1)+'×' : null;
+
+  // The Revenue card reports what the business BOOKED, so its ROAS row has to
+  // answer the same question as the figures directly above it: revenue booked
+  // in this period against spend in this period. Reading one row on cohort
+  // attribution while the headline and the +N chip were on booking dates made
+  // the card contradict itself - a conversion visible above, a return of
+  // nothing below. Cohort ROAS stays in the ROI band, where it belongs for
+  // judging what the budget bought.
+  const cardPeriodRoas = (showDelta && d.spend>0) ? (newRevenue/d.spend) : null;   // SALES basis
+  const cardRoasStr = hasSpendAll ? (zRev/baseSpend).toFixed(1)+'×' : '—';
+  const cardRoasVal = cardPeriodRoas!=null ? cardPeriodRoas.toFixed(1)+'×' : cardRoasStr;
+  const cardRoasNote = 'Revenue booked in this period divided by ad spend in this period. The ROI band above uses cohort attribution instead, crediting revenue to the period whose budget bought the lead.';
   // ROI card "paid ads only" mode — needs the per-enrolment lead source (r.s); hidden until a fresh pull carries it.
   const roiHasSrc = !!(ENROLL && Array.isArray(ENROLL.records) && ENROLL.records.some(r=>r.s));
   const roiPaid = ROI_PAID_ONLY && roiHasSrc;
@@ -2825,7 +2837,7 @@ function render(d, win){
         <div class="legend"><span><i class="dot" style="background:#059669"></i>Booked ${inr(zRev)}</span><span><i class="dot" style="background:#cbd5e1"></i>Target ${inr(d.revPot)}</span></div>
         <div class="rowm-group">
           <div class="rowm"><span class="k">Net Position <span style="font-size:10px;color:#9ca3af">(tuition − spend)</span></span><span class="v" style="color:${zNet>=0?'#059669':'#dc2626'}">${(zNet>=0?'+':'')+inr(zNet)}</span></div>
-          <div class="rowm" title="${esc(cohortNote)}"><span class="k">ROAS <span style="font-size:10px;color:#9ca3af">(${rangeActive()?esc(periodLabel()):totWord})</span></span><span class="v" style="color:#059669">${periodRoasStr || (cohortYoung ? '—' : roasStr)}</span></div>
+          <div class="rowm" title="${esc(cardRoasNote)}"><span class="k">ROAS <span style="font-size:10px;color:#9ca3af">(${rangeActive()?esc(periodLabel()):totWord})</span></span><span class="v" style="color:#059669">${cardRoasVal}</span></div>
         </div>
         <div class="kpi-foot">
           <span>Enrolled Students</span>
