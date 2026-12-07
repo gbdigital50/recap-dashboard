@@ -1841,8 +1841,6 @@ const FEB27 = [
     duration:'9 Months', time:'6 PM to 9 PM', re:/ar\s*,?\s*\/?\s*vr|immersive|\bmr\b/i, camp:/ar\s*\/?\s*vr|immersive/i },
 ];
 const isFeb27 = r => String(r && r.cy||'').trim() === '2027';
-// A campaign naming a different intake is not part of this push.
-const FEB27_OTHER_INTAKE = /jan\s*27/i;
 const FEB27_DEAD = /not interested|junk|wrong number|out of service|switch off|drop|discontinued|not qualified/i;
 
 // Spend and platform-reported leads for one course's campaign, from the push's
@@ -1851,7 +1849,7 @@ function feb27Campaign(re){
   let spend=0, leads=0, first=null, last=null;
   for(const e of ((WIN_DETAIL && WIN_DETAIL.adDetail) || [])){
     const nm = e.campaign||'';
-    if(!re.test(nm) || FEB27_OTHER_INTAKE.test(nm)) continue;
+    if(!re.test(nm)) continue;
     for(const day of (e.days||[])){
       if(!day.d || day.d < FEB27_FROM) continue;
       spend += day.s||0; leads += day.l||0;
@@ -1925,7 +1923,7 @@ function feb27InnerHTML(){
       <b>Spend, ad leads and cost per lead</b> cover each course's own Meta campaign from <b>${fmtD(FEB27_FROM)}</b>, when the Feb-27 push began. Ad leads are <b>Meta's</b> count at the ad, so they run higher than the CRM's.
       <b>Live leads</b> are CRM leads for the subject created since then and still in play — leads carry no intake tag, so this is the best available proxy, not a confirmed Feb-27 pipeline.
       <b>Enrolled</b> counts students the CRM marks <b>course year 2027</b> (Lead Status = Converted); <b>${tagged.length}</b> record${tagged.length===1?' carries':'s carry'} that tag so far, so this fills as admissions tag the batch. Independent of the date filter.
-      Capacity (20 a course) and fees come from the <b>AY2027 course sheet</b>. A campaign naming a different intake (Jan 27) is excluded.
+      Capacity (20 a course) and fees come from the <b>AY2027 course sheet</b>. Every Meta campaign matching a course counts, including the one named for the Jan 27 intake, which is grouped under Unreal Engine.
     </div>`;
 }
 function courseGanttHTML(d){
