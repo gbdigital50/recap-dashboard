@@ -167,6 +167,11 @@ for (const r of [...zoho].sort((a, b) => String(a.date).localeCompare(String(b.d
     // ld = lead-created date -> marketing basis (ROAS, revenue-vs-spend, revenue trend)
     records.push({
       d: d10(r.leads_converted_date) || date, ld: date, c, f, s: source,
+      // cr = the lead's arrival date, which is what the sales-cycle section
+      // measures against the conversion date. Safe to send now that d is a
+      // real conversion date; when the two were the same it would have
+      // reported a cycle of zero days for everyone.
+      cr: date,
       g: (r.leads_gender || '').trim(),
       pr: titleCase(r.leads_profession),
       ci: titleCase(r.leads_city),

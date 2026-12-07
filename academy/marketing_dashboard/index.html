@@ -2613,7 +2613,21 @@ function render(d, win){
   const totWord = _bw ? 'in '+_bw.year : 'all-time';   // headline scope: "in 2026" / "all-time"
   const showDelta = !!_bw && (DATE_RANGE.from||'') > _bw.from;   // the period is a sub-window of its year
   // Period ROAS: tuition enrolled in the selected window ÷ ad spend in that window.
-  const periodRoas = (showDelta && d.spend>0) ? (deltaRevMkt/d.spend) : null;   // MARKETING basis
+  // Period ROAS is on the MARKETING basis: revenue credited to the window whose
+  // budget bought the lead. That only means something once the window's leads
+  // have had time to convert - the median lead here takes ~3-4 weeks. For a
+  // window younger than that, essentially nothing in it CAN have converted yet,
+  // and dividing by spend yields a 0.0x that reads as "the ads returned nothing"
+  // when the truth is "too early to tell". Show an em dash instead.
+  const _cycAll = cycleStats(cycleDays());
+  const _medLag = (_cycAll && _cycAll.count) ? _cycAll.median : 30;
+  const _cwin = curWindow();
+  const _winAge = (_cwin && DATA_MAX) ? Math.round((Date.parse(DATA_MAX) - Date.parse(_cwin.from))/864e5) : null;
+  const cohortYoung = !!(_cwin && _winAge!=null && _winAge < _medLag);
+  const cohortNote = cohortYoung
+    ? 'Too early to tell: leads from '+periodLabel()+' have had '+_winAge+' day'+(_winAge===1?'':'s')+' to convert, and the median lead takes '+_medLag+'. Revenue is credited to the period whose budget bought the lead, so this window\'s return shows up later.'
+    : 'Revenue from leads acquired in this period divided by spend in this period.';
+  const periodRoas = (showDelta && d.spend>0 && !cohortYoung) ? (deltaRevMkt/d.spend) : null;   // MARKETING basis
   const periodRoasStr = periodRoas!=null ? periodRoas.toFixed(1)+'×' : null;
   // ROI card "paid ads only" mode — needs the per-enrolment lead source (r.s); hidden until a fresh pull carries it.
   const roiHasSrc = !!(ENROLL && Array.isArray(ENROLL.records) && ENROLL.records.some(r=>r.s));
@@ -2623,7 +2637,7 @@ function render(d, win){
   const roiRoasStr = hasSpendAll ? roiRoas.toFixed(1)+'×' : '—';
   const roiNet  = roiRev - baseSpend;
   const roiNewRev = roiPaid ? deltaRevPaidMkt : deltaRevMkt;   // MARKETING basis
-  const roiPeriodRoas = (showDelta && d.spend>0) ? (roiNewRev/d.spend) : null;
+  const roiPeriodRoas = (showDelta && d.spend>0 && !cohortYoung) ? (roiNewRev/d.spend) : null;
   const roiPeriodRoasStr = roiPeriodRoas!=null ? roiPeriodRoas.toFixed(1)+'×' : null;
   const roiRevLab = roiPaid ? 'Revenue booked · paid ads only' : 'Revenue booked (CRM)';
   // Period ad spend split by platform, for the Spend card.
@@ -2707,7 +2721,7 @@ function render(d, win){
         <div class="legend"><span><i class="dot" style="background:#059669"></i>Booked ${inr(zRev)}</span><span><i class="dot" style="background:#cbd5e1"></i>Target ${inr(d.revPot)}</span></div>
         <div class="rowm-group">
           <div class="rowm"><span class="k">Net Position <span style="font-size:10px;color:#9ca3af">(tuition − spend)</span></span><span class="v" style="color:${zNet>=0?'#059669':'#dc2626'}">${(zNet>=0?'+':'')+inr(zNet)}</span></div>
-          <div class="rowm"><span class="k">ROAS <span style="font-size:10px;color:#9ca3af">(${rangeActive()?esc(periodLabel()):totWord})</span></span><span class="v" style="color:#059669">${periodRoasStr || roasStr}</span></div>
+          <div class="rowm" title="${esc(cohortNote)}"><span class="k">ROAS <span style="font-size:10px;color:#9ca3af">(${rangeActive()?esc(periodLabel()):totWord})</span></span><span class="v" style="color:#059669">${periodRoasStr || (cohortYoung ? '—' : roasStr)}</span></div>
         </div>
         <div class="kpi-foot">
           <span>Enrolled Students</span>
