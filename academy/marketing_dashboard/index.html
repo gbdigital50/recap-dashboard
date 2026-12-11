@@ -1845,13 +1845,23 @@ const FEB27_DEAD = /not interested|junk|wrong number|out of service|switch off|d
 
 // Spend and platform-reported leads for one course's campaign, from the push's
 // start date. Uses the ad-level daily series, so the window is exact.
+// Which dates the campaign columns cover: the picked range when one is active,
+// otherwise the whole push from its start. Seats and revenue deliberately do
+// not follow it - they are totals for the intake, tracked by the CRM's course
+// year tag, and a seat sold in October is still a seat whatever window is on.
+function feb27Window(){
+  const c = curWindow();
+  if(c) return { from:(c.from > FEB27_FROM ? c.from : FEB27_FROM), to:c.to, filtered:true };
+  return { from:FEB27_FROM, to:(DATA_MAX||'9999-12-31'), filtered:false };
+}
 function feb27Campaign(re){
+  const _w = feb27Window();
   let spend=0, leads=0, first=null, last=null;
   for(const e of ((WIN_DETAIL && WIN_DETAIL.adDetail) || [])){
     const nm = e.campaign||'';
     if(!re.test(nm)) continue;
     for(const day of (e.days||[])){
-      if(!day.d || day.d < FEB27_FROM) continue;
+      if(!day.d || day.d < _w.from || day.d > _w.to) continue;
       spend += day.s||0; leads += day.l||0;
       if(!first || day.d < first) first = day.d;
       if(!last  || day.d > last)  last  = day.d;
@@ -1871,12 +1881,14 @@ function feb27InnerHTML(){
     const camp = feb27Campaign(t.camp);
     // CRM leads for the subject since the push began — closer to real pipeline
     // than an all-time count, though leads still carry no intake tag.
-    const since = leads.filter(l => (l.date||'') >= FEB27_FROM && t.re.test(l.course||''));
+    const _w2 = feb27Window();
+    const since = leads.filter(l => (l.date||'') >= _w2.from && (l.date||'') <= _w2.to && t.re.test(l.course||''));
     const live = since.filter(l => !/converted/i.test(l.status||'') && !FEB27_DEAD.test(l.status||''));
     return { ...t, filled:recs.length, revenue:recs.reduce((s,r)=>s+(r.f||0),0),
              target:t.seats*t.fee, camp, crm:since.length, live:live.length };
   });
 
+  const _win = feb27Window();
   const seats  = rows.reduce((s,r)=>s+r.seats,0),   filled = rows.reduce((s,r)=>s+r.filled,0);
   const target = rows.reduce((s,r)=>s+r.target,0),  booked = rows.reduce((s,r)=>s+r.revenue,0);
   const spend  = rows.reduce((s,r)=>s+r.camp.spend,0);
@@ -1904,7 +1916,7 @@ function feb27InnerHTML(){
   return `<div class="seats-hero">
       <div class="num">${filled} <small>of ${seats} seats · Feb 2027 intake</small></div>
       <span class="pill">${pct.toFixed(0)}% of target</span>
-      <span class="pct">${inr(booked)} booked of ${inr(target)} · ${inr(spend)} spent since ${started?fmtD(started):'Nov 2026'}</span>
+      <span class="pct">${inr(booked)} booked of ${inr(target)} · ${inr(spend)} spent ${_win.filtered ? 'in '+esc(periodLabel()) : 'since '+(started?fmtD(started):'Nov 2026')}</span>
     </div>
     <div class="seats-bar-big"><i style="width:${Math.min(100,pct)}%"></i></div>
     <div class="cre-stats s3" style="grid-template-columns:repeat(6,1fr);margin:14px 0">
@@ -1920,7 +1932,7 @@ function feb27InnerHTML(){
       <th class="r">Cost / lead</th><th class="r">Live leads</th><th class="r">Revenue / target</th>
     </tr></thead><tbody>${body}</tbody></table>
     <div style="font-size:11px;color:#9a9a93;margin-top:10px;line-height:1.5">
-      <b>Spend, ad leads and cost per lead</b> cover each course's own Meta campaign from <b>${fmtD(FEB27_FROM)}</b>, when the Feb-27 push began. Ad leads are <b>Meta's</b> count at the ad, so they run higher than the CRM's.
+      <b>Spend, ad leads, cost per lead and live leads</b> follow the date picker: they cover ${_win.filtered ? '<b>'+esc(periodLabel())+'</b>' : 'the whole push since <b>'+fmtD(FEB27_FROM)+'</b>, when it began'}. <b>Seats and revenue do not</b> — they are totals for the February intake, so a seat sold earlier still counts whatever window is selected. Ad leads are <b>Meta's</b> count at the ad, so they run higher than the CRM's.
       <b>Live leads</b> are CRM leads for the subject created since then and still in play — leads carry no intake tag, so this is the best available proxy, not a confirmed Feb-27 pipeline.
       <b>Enrolled</b> counts students the CRM marks <b>course year 2027</b> (Lead Status = Converted); <b>${tagged.length}</b> record${tagged.length===1?' carries':'s carry'} that tag so far, so this fills as admissions tag the batch. Independent of the date filter.
       Capacity (20 a course) and fees come from the <b>AY2027 course sheet</b>. Every Meta campaign matching a course counts, including the one named for the Jan 27 intake, which is grouped under Unreal Engine.
@@ -2459,6 +2471,20 @@ function compute(admCsv, win, budCsv){
     for(const mm of ((ADREACH&&ADREACH.monthlyExLms)||[])){ if(mm.ym>=a.ym && mm.ym<=z.ym) rch+=mm.reach||0; }
     if(sp>0){ ip.spent=sp; ip.clicks=cl; ip.impressions=im; }
     if(lds>0) ip.leads=lds;
+    // Sales and revenue come from the CRM, credited by LEAD-CREATED date: a
+    // tranche is a budget, so what matters is what the leads it bought went on
+    // to produce, wherever the conversion later landed. The sheet's own columns
+    // had drifted badly - 19 sales against the CRM's 39 for Feb-Jul 2026 - so
+    // only the allocated amount is still read from it.
+    const _recs = (ENROLL && Array.isArray(ENROLL.records) && ENROLL.records.length) ? ENROLL.records : null;
+    if(_recs){
+      let sales=0, rev=0;
+      for(const r of _recs){
+        const cd=(r.ld||r.d||'').slice(0,10);
+        if(cd && cd>=from && cd<=to){ sales++; rev+=r.f||0; }
+      }
+      ip.sales=sales; ip.revenue=rev;
+    }
     if(rch>0){ ip.reach=rch; ip.frequency = im/rch; }
     ip.roas = (ip.revenue && ip.spent) ? ip.revenue/ip.spent : 0;
   }
@@ -2653,7 +2679,7 @@ function investmentPeriodsCard(d){
         ${istat('Website visits', p.visits?p.visits.toLocaleString():'—')}
       </div>
     </div>`; };
-  return `<div class="inv-caption"><b>Results by investment period</b> — what each budget tranche invested and <b>booked</b> <span style="color:#b8b4ab">(allocation, sales &amp; revenue from the Budget sheet; spend, leads, impressions, reach and clicks measured live from the ad platforms with the LMS campaign excluded, since its sales never reach the CRM. Reach sums monthly figures, so a multi-month tranche counts anyone seen in more than one month more than once · independent of the filters above)</span></div>
+  return `<div class="inv-caption"><b>Results by investment period</b> — what each budget tranche invested and <b>booked</b> <span style="color:#b8b4ab">(only the allocated amount comes from the Budget sheet — spend, leads, impressions, reach and clicks are measured live from the ad platforms with the LMS campaign excluded, and sales and revenue come from the CRM credited by the <b>lead-created</b> date, so each tranche is judged on what its own spend bought. Reach sums monthly figures, so a multi-month tranche counts anyone seen in more than one month more than once · independent of the filters above)</span></div>
     <div class="inv-wrap">${inv.map(card).join('')}</div>`;
 }
 
