@@ -314,6 +314,7 @@
   .modal-b{ padding:8px 22px 22px; }
   table.bd{ width:100%; border-collapse:collapse; font-size:13px; }
   table.bd th{ text-align:left; font-size:10px; letter-spacing:1px; text-transform:uppercase; color:var(--muted); padding:10px 8px; border-bottom:1px solid var(--line); position:sticky; top:57px; background:#fff; white-space:nowrap; }
+  table.bd.nosticky th{ position:static; top:auto; }
   table.bd th.sortable{ cursor:pointer; user-select:none; }
   table.bd th.sortable:hover{ color:var(--ink); }
   table.bd th.sortable.active{ color:var(--ink); }
@@ -2627,7 +2628,69 @@ function budgetPacingCard(d){
       <div class="risk-note" id="pace-note" style="display:flex;align-items:baseline;gap:9px;flex-wrap:wrap;${paceStatus(P).bg}">${paceNoteInner(P)}</div>
       <div style="font-size:11px;color:#9a9a93;margin-top:10px;line-height:1.5">Budget, spend &amp; remaining are the <b>program to date</b> (since Nov '25) from the <b>Budget sheet</b>. <b>Spend rate</b> defaults to the <b>trailing 2 weeks</b> of live daily ad spend — tap <b>⚙ adjust</b> to override it by hand. <b>“Budget will last”</b> = remaining ÷ spend rate.${P.planActive?` The <b>plan target</b> is the daily rate that deploys the remaining budget by <b>${fmtD(P.planEnd)}</b> (the end date read from the sheet's investment tranche); the status pill flags whether the current burn is on pace, hot (finishes early) or under (leaves money).`:` No fixed end date is published, so this is a run-rate projection.`} <b>“Spent this period”</b> follows the date filter; <b>“this month”</b> is the sheet's monthly total.</div>
     </div>
-    ${investmentPeriodsCard(d)}`;
+    ${investmentPeriodsCard(d)}
+    ${lmsVsSchoolCard()}`;
+}
+// ---- School vs LMS, over rolling windows --------------------------------
+// Two businesses with different funnels, and mixing them has misled this
+// dashboard before. School sells admissions through lead forms into the CRM.
+// LMS sells a 1,180-rupee course through sales/traffic campaigns that file no
+// leads at all, and its purchases never reach the CRM — so it gets the metrics
+// it actually has (spend, impressions, clicks, cost per click), not lead ones.
+const rupeeFine = n => { n=+n||0; return Math.abs(n)<100 ? '₹'+n.toFixed(2) : inr(n); };
+const SCHOOL_LMS_WINDOWS = [7, 14, 30, 90];
+function lmsVsSchoolCard(){
+  const end = DATA_MAX; if(!end) return '';
+  const LMS = /lms/i;
+  const rows = SCHOOL_LMS_WINDOWS.map(n=>{
+    const from = isoAddDays(end, -(n-1));
+    const inW = d => d && d>=from && d<=end;
+    let sSpend=0, sClicks=0, lSpend=0, lClicks=0, lImp=0;
+    for(const a of ((WIN_LIGHT&&WIN_LIGHT.ads)||[])){
+      const d=(a.date||'').slice(0,10); if(!inW(d)) continue;
+      if(LMS.test(a.campaign||'')){ lSpend+=a.spend||0; lClicks+=a.clicks||0; lImp+=a.impressions||0; }
+      else { sSpend+=a.spend||0; sClicks+=a.clicks||0; }
+    }
+    let leads=0;
+    for(const l of ((WIN_LIGHT&&WIN_LIGHT.leads)||[])){ if(inW((l.date||l.createdTime||'').slice(0,10))) leads++; }
+    let enrol=0, rev=0;
+    for(const r of ((ENROLL&&ENROLL.records)||[])){ if(inW(r.d)){ enrol++; rev+=r.f||0; } }
+    return { n, from, sSpend, sClicks, leads, enrol, rev,
+             cpl: leads? sSpend/leads : 0, roas: sSpend? rev/sSpend : 0,
+             lSpend, lClicks, lImp, cpc: lClicks? lSpend/lClicks : 0 };
+  });
+  const lmsLive = rows.some(r=>r.lSpend>0);
+  const lab = n => n+' days';
+  const school = rows.map(r=>`<tr>
+      <td>${lab(r.n)}</td>
+      <td class="r">${inr(r.sSpend)}</td>
+      <td class="r">${r.leads.toLocaleString()}</td>
+      <td class="r">${r.leads?inr(r.cpl):'—'}</td>
+      <td class="r"><b>${r.enrol}</b></td>
+      <td class="r">${r.rev?inr(r.rev):'₹0'}</td>
+      <td class="r">${r.sSpend&&r.rev?r.roas.toFixed(1)+'×':'—'}</td>
+    </tr>`).join('');
+  const lms = rows.map(r=>`<tr>
+      <td>${lab(r.n)}</td>
+      <td class="r">${r.lSpend?inr(r.lSpend):'₹0'}</td>
+      <td class="r">${r.lImp?_mreach(r.lImp):'—'}</td>
+      <td class="r">${r.lClicks?r.lClicks.toLocaleString():'—'}</td>
+      <td class="r">${r.lClicks?rupeeFine(r.cpc):'—'}</td>
+    </tr>`).join('');
+
+  return `<div class="inv-caption" style="margin-top:26px"><b>School vs LMS</b> — the two lines of business over rolling windows <span style="color:#b8b4ab">(ending ${esc(fmtD(end))}; independent of the filters above)</span></div>
+  <div style="display:grid;gap:14px">
+    <div class="card">
+      <div class="mom-cap">School · admissions</div>
+      <div class="tscroll"><table class="bd nosticky" style="min-width:0"><thead><tr><th>Window</th><th class="r">Spend</th><th class="r">Leads</th><th class="r">Cost / lead</th><th class="r">Enrolled</th><th class="r">Revenue</th><th class="r">Return</th></tr></thead><tbody>${school}</tbody></table></div>
+      <div style="font-size:11px;color:#9a9a93;margin-top:9px;line-height:1.5">Leads are CRM records by created date; enrolments and revenue are booked by <b>conversion date</b>. Return is revenue booked in the window over spend in it — on a short window most of that spend has not had time to convert, so read it alongside the longer ones.</div>
+    </div>
+    <div class="card">
+      <div class="mom-cap">LMS · online course</div>
+      <div class="tscroll"><table class="bd nosticky" style="min-width:0"><thead><tr><th>Window</th><th class="r">Spend</th><th class="r">Impressions</th><th class="r">Clicks</th><th class="r">Cost / click</th></tr></thead><tbody>${lms}</tbody></table></div>
+      <div style="font-size:11px;color:#9a9a93;margin-top:9px;line-height:1.5">${lmsLive?'':'<b>No LMS spend since 3 Nov 2026</b> — the campaign is stopped, so the shorter windows are empty by fact, not by error. '}LMS campaigns run a sales objective and file <b>no leads</b>, so there is no cost per lead to show. Purchases are recorded in the LMS, not the CRM, and reach no feed here: the campaign's own tally to 1 Nov was <b>48 sales</b> for <b>₹56,640</b> against <b>₹2.60L</b> of spend — a <b>0.22×</b> return. Connect the LMS export and these columns can carry sales and revenue too.</div>
+    </div>
+  </div>`;
 }
 // A tranche-shaped card for whatever window the date picker is on, so the same
 // metrics can be read for any dates - not only the sheet's fixed tranches.
