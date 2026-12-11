@@ -2629,6 +2629,31 @@ function budgetPacingCard(d){
     </div>
     ${investmentPeriodsCard(d)}`;
 }
+// A tranche-shaped card for whatever window the date picker is on, so the same
+// metrics can be read for any dates - not only the sheet's fixed tranches.
+// Same basis as the tranche cards: LMS campaigns excluded, sales and revenue
+// booked by conversion date. Reach is left out because Meta reports it monthly
+// only, and a selection rarely lines up with whole months.
+function selectedPeriodTranche(){
+  const c = curWindow(); if(!c) return null;
+  const LMS = /lms/i;
+  let spend=0, clicks=0, imps=0, leads=0, sales=0, revenue=0;
+  for(const a of ((WIN_LIGHT&&WIN_LIGHT.ads)||[])){
+    const d=(a.date||'').slice(0,10);
+    if(!d || d<c.from || d>c.to || LMS.test(a.campaign||'')) continue;
+    spend+=a.spend||0; clicks+=a.clicks||0; imps+=a.impressions||0;
+  }
+  for(const l of ((WIN_LIGHT&&WIN_LIGHT.leads)||[])){
+    const d=(l.date||l.createdTime||'').slice(0,10);
+    if(d && d>=c.from && d<=c.to) leads++;
+  }
+  for(const r of ((ENROLL&&ENROLL.records)||[])){
+    if(r.d && r.d>=c.from && r.d<=c.to){ sales++; revenue+=r.f||0; }
+  }
+  return { period:fmtRange(c.from,c.to), amount:0, spent:spend, clicks, impressions:imps,
+           reach:0, frequency:0, visits:0, leads, sales, revenue,
+           roas:(revenue&&spend)?revenue/spend:0, selected:true };
+}
 // "We invested X during period Y and booked Z" — one card per budget tranche.
 function investmentPeriodsCard(d){
   const inv=(d.budInvest||[]); if(!inv.length) return '';
@@ -2638,7 +2663,7 @@ function investmentPeriodsCard(d){
     const roas=p.roas||(p.revenue&&p.spent?p.revenue/p.spent:0);
     const retLine = p.revenue ? `<div class="inv-return">Revenue booked <b>${inr(p.revenue)}</b>${roas?`<span class="inv-roas">${roas.toFixed(1)}× return</span>`:''}</div>` : '';
     return `<div class="inv-card${cur?' cur':''}">
-      <div class="inv-top"><span class="inv-period">${esc(p.period)}</span>${cur?'<span class="inv-live">● live</span>':''}</div>
+      <div class="inv-top"><span class="inv-period">${esc(p.period)}</span>${p.selected?'<span class="inv-live" style="color:var(--accent)">● selected dates</span>':(cur?'<span class="inv-live">● live</span>':'')}</div>
       <div class="inv-invested">Invested <b>${inr(p.spent)}</b>${p.amount?` <span class="inv-alloc">of ${inr(p.amount)} allocated</span>`:''}</div>
       ${retLine}
       <div class="inv-hero"><span><b>${p.leads.toLocaleString()}</b> leads</span><span class="inv-sep">·</span><span><b>${p.sales.toLocaleString()}</b> sales</span></div>
@@ -2647,14 +2672,14 @@ function investmentPeriodsCard(d){
         ${istat('Cost / lead', p.leads?inr(cpl):'—')}
         ${istat('Cost / sale', p.sales?inr(cps):'—')}
         ${istat('Impressions', _mreach(p.impressions))}
-        ${istat('Reach', _mreach(p.reach))}
+        ${istat('Reach', p.reach?_mreach(p.reach):'—')}
         ${istat('Frequency', p.frequency?p.frequency.toFixed(1)+'×':'—')}
         ${istat('Clicks', p.clicks.toLocaleString())}
         ${istat('Website visits', p.visits?p.visits.toLocaleString():'—')}
       </div>
     </div>`; };
-  return `<div class="inv-caption"><b>Results by investment period</b> — what each budget tranche invested and <b>booked</b> <span style="color:#b8b4ab">(allocation, sales &amp; revenue from the Budget sheet; spend, leads, impressions, reach and clicks measured live from the ad platforms with the LMS campaign excluded, since its sales never reach the CRM. Reach sums monthly figures, so a multi-month tranche counts anyone seen in more than one month more than once · independent of the filters above)</span></div>
-    <div class="inv-wrap">${inv.map(card).join('')}</div>`;
+  return `<div class="inv-caption"><b>Results by investment period</b> — what each budget tranche invested and <b>booked</b> <span style="color:#b8b4ab">(allocation, sales &amp; revenue from the Budget sheet; spend, leads, impressions, reach and clicks measured live from the ad platforms with the LMS campaign excluded, since its sales never reach the CRM. Reach sums monthly figures, so a multi-month tranche counts anyone seen in more than one month more than once. The tranches themselves are fixed; when a date range is picked, the first card reports that same metric set for those dates, with reach left out because Meta reports it by month only)</span></div>
+    <div class="inv-wrap">${(rangeActive()&&selectedPeriodTranche()?[selectedPeriodTranche()]:[]).concat(inv).map(card).join('')}</div>`;
 }
 
 function render(d, win){
