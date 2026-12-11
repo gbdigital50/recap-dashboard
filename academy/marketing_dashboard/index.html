@@ -2431,6 +2431,37 @@ function compute(admCsv, win, budCsv){
           impressions:num(g(r,'Impressions')), reach:num(g(r,'Reach')), frequency:parseFloat(String(g(r,'Frequency')).replace(/[^\d.]/g,''))||0,
           visits:num(g(r,'Website Visits')), clicks:num(g(r,'Clicks')), spent:num(g(r,'Total Spent')),
           revenue:num(g(r,'Revenue')), roas:parseFloat(String(g(r,'ROAS')).replace(/[^\d.]/g,''))||0 }); } } }
+  // The sheet's ad columns are typed by hand, so they drift from what the
+  // platforms report, and they fold the LMS campaign into tranches whose sale
+  // counts are admissions only - LMS sells a separate 1,180-rupee course whose
+  // sales never reach the CRM. In the Aug-Dec 2026 tranche that was a third of
+  // the spend and half the impressions against none of the sales, which made a
+  // roughly break-even period read as the worst of the three. Spend, clicks,
+  // impressions, reach and leads are recomputed from the live feed with LMS
+  // excluded; allocation, sales and revenue stay as the sheet records them.
+  const _LMS_RE = /lms/i;
+  for(const ip of budInvest){
+    const parts = String(ip.period||'').split(/\s+to\s+/i);
+    const a = parseBudMonth((parts[0]||'').trim()), z = parseBudMonth((parts[1]||parts[0]||'').trim());
+    if(!a || !z) continue;
+    const from = a.ym+'-01';
+    const to   = z.ym+'-'+pad2(new Date(Date.UTC(z.y, z.mo, 0)).getUTCDate());
+    let sp=0, cl=0, im=0, lds=0, rch=0;
+    for(const ad of ((WIN_LIGHT&&WIN_LIGHT.ads)||[])){
+      const dd=(ad.date||'').slice(0,10);
+      if(!dd || dd<from || dd>to || _LMS_RE.test(ad.campaign||'')) continue;
+      sp+=ad.spend||0; cl+=ad.clicks||0; im+=ad.impressions||0;
+    }
+    for(const l of ((WIN_LIGHT&&WIN_LIGHT.leads)||[])){
+      const dd=(l.date||l.createdTime||'').slice(0,10);
+      if(dd && dd>=from && dd<=to) lds++;
+    }
+    for(const mm of ((ADREACH&&ADREACH.monthlyExLms)||[])){ if(mm.ym>=a.ym && mm.ym<=z.ym) rch+=mm.reach||0; }
+    if(sp>0){ ip.spent=sp; ip.clicks=cl; ip.impressions=im; }
+    if(lds>0) ip.leads=lds;
+    if(rch>0){ ip.reach=rch; ip.frequency = im/rch; }
+    ip.roas = (ip.revenue && ip.spent) ? ip.revenue/ip.spent : 0;
+  }
   budMonthly.sort((a,b)=>a.ym.localeCompare(b.ym));
   if(!budSpent) budSpent=spend;
   if(!budTotal && (budSpent||budRemain)) budTotal=budSpent+budRemain;
@@ -2622,7 +2653,7 @@ function investmentPeriodsCard(d){
         ${istat('Website visits', p.visits?p.visits.toLocaleString():'—')}
       </div>
     </div>`; };
-  return `<div class="inv-caption"><b>Results by investment period</b> — what each budget tranche invested and <b>booked</b> <span style="color:#b8b4ab">(spend, revenue &amp; ad metrics all from the Budget sheet · independent of the filters above)</span></div>
+  return `<div class="inv-caption"><b>Results by investment period</b> — what each budget tranche invested and <b>booked</b> <span style="color:#b8b4ab">(allocation, sales &amp; revenue from the Budget sheet; spend, leads, impressions, reach and clicks measured live from the ad platforms with the LMS campaign excluded, since its sales never reach the CRM. Reach sums monthly figures, so a multi-month tranche counts anyone seen in more than one month more than once · independent of the filters above)</span></div>
     <div class="inv-wrap">${inv.map(card).join('')}</div>`;
 }
 
@@ -3227,7 +3258,7 @@ const PRES=(function(){
         const roas=p.roas||(p.revenue&&p.spent?p.revenue/p.spent:0);
         it+='<tr><td>'+esc(p.period)+'</td><td>'+inr(p.spent)+'</td><td>'+(p.revenue?inr(p.revenue):'—')+'</td><td>'+(roas?'<b style="color:#5f8a1a">'+roas.toFixed(1)+'×</b>':'—')+'</td><td>'+intc(p.leads)+'</td><td>'+intc(p.sales)+'</td><td>'+(p.leads?inr(cpl):'—')+'</td><td>'+intc(p.impressions)+'</td><td>'+(p.impressions?ctr.toFixed(2)+'%':'—')+'</td></tr>'; });
       it+='</tbody></table>';
-      S.push(content('Results by Investment Period', insight('Each budget tranche — <b>we invested X and booked Y</b> in revenue. Spend, revenue &amp; return all from the Budget sheet.')+it));
+      S.push(content('Results by Investment Period', insight('Each budget tranche — <b>we invested X and booked Y</b> in revenue. Allocation, sales and revenue from the Budget sheet; spend and ad metrics measured live, LMS excluded.')+it));
     }
     // 5 — Enrollment divider
     S.push(divider('Enrollment & Revenue'));

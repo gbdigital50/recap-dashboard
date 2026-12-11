@@ -244,6 +244,11 @@ for (const r of meta) {
  * committed file small; the reach strip and the Platform/Placement tabs on the
  * Demographics card read these.
  */
+// The LMS campaign sells a separate 1,180-rupee course whose sales never
+// reach the CRM, so the investment-period cards exclude it to compare like
+// with like. They need a reach series that excludes it too.
+const LMS_RE = /lms/i;
+const rmapExLms = new Map();
 const rmap = new Map();
 for (const r of meta) {
   const ym = d10(r.date).slice(0, 7);
@@ -251,6 +256,11 @@ for (const r of meta) {
   const e = rmap.get(ym) ?? { ym, reach: 0, imp: 0, spend: 0 };
   e.reach += num(r.reach); e.imp += num(r.impressions); e.spend += num(r.spend);
   rmap.set(ym, e);
+  if (!LMS_RE.test(r.campaign || '')) {
+    const x = rmapExLms.get(ym) ?? { ym, reach: 0, imp: 0, spend: 0 };
+    x.reach += num(r.reach); x.imp += num(r.impressions); x.spend += num(r.spend);
+    rmapExLms.set(ym, x);
+  }
 }
 
 const reachMonthly = [...rmap.values()];
@@ -378,6 +388,7 @@ const payloads = {
     adDemo,
     adReach: {
       monthly: reachMonthly,
+      monthlyExLms: [...rmapExLms.values()],
       platform: platformRows,
       placement: placementRows,
       google: [], googleReported: false,
