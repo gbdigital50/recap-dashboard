@@ -2453,6 +2453,13 @@ function compute(admCsv, win, budCsv){
   // excluded; allocation, sales and revenue stay as the sheet records them.
   const _LMS_RE = /lms/i;
   for(const ip of budInvest){
+    // An LMS tranche stays exactly as the sheet records it: those sales are
+    // 1,180-rupee course purchases that never reach the CRM, so recomputing
+    // them would silently swap in school conversions, and its spend is the
+    // one thing the other tranches deliberately exclude. Today the label
+    // happens not to parse, which skips the override by accident - this makes
+    // it deliberate, so tidying the row's name cannot corrupt it.
+    if(/\blms\b/i.test(ip.period||'')) continue;
     const parts = String(ip.period||'').split(/\s+to\s+/i);
     const a = parseBudMonth((parts[0]||'').trim()), z = parseBudMonth((parts[1]||parts[0]||'').trim());
     if(!a || !z) continue;
